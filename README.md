@@ -26,7 +26,7 @@ Everything is **temporary by design**. Uploaded images live in a temp folder and
 ## Installation
 
 ```bash
-git clone https://github.com/<your-username>/image-drop.git
+git clone https://github.com/AbdullahSBSS/local-image-drop.git
 cd image-drop
 npm install
 ```
