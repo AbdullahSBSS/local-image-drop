@@ -1,0 +1,16 @@
+{
+  "name": "image-drop",
+  "version": "1.0.0",
+  "description": "Upload images from any device on your network to your desktop. Temporary storage, PIN protected.",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "archiver": "^8.0.0",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "qrcode-terminal": "^0.12.0"
+  }
+}

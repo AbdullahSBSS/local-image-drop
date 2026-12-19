@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image Drop</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #1c1e21; --muted: #6b7280;
+    --border: #e1e4e8; --accent: #2563eb; --accent-text: #ffffff; --danger: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --card: #1e2127; --text: #e8eaed; --muted: #9aa0a6;
+      --border: #30343b; --accent: #4f8cff; --accent-text: #0b1220; --danger: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  button, .btn {
+    font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--card); color: var(--text); cursor: pointer; text-decoration: none; display: inline-block;
+  }
+  button.primary, .btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: .5; cursor: default; }
+
+  #login { max-width: 320px; margin: 15vh auto 0; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
+  #login input { width: 100%; font: inherit; font-size: 1.4rem; letter-spacing: .3em; text-align: center; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); margin: 12px 0; }
+  #login button { width: 100%; }
+  .error { color: var(--danger); min-height: 1.4em; margin: 0 0 8px; font-size: .9rem; }
+
+  #drop {
+    display: block;
+    border: 2px dashed var(--border); border-radius: 12px; background: var(--card);
+    padding: 28px 16px; text-align: center; cursor: pointer; transition: border-color .15s;
+  }
+  #drop.over { border-color: var(--accent); }
+  #drop strong { display: block; font-size: 1.05rem; margin-bottom: 4px; }
+  #drop span { color: var(--muted); font-size: .9rem; }
+  #drop input { display: none; }
+
+  #status { margin: 12px 0 0; color: var(--muted); font-size: .9rem; min-height: 1.3em; }
+  .bar { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin-top: 8px; display: none; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .1s; }
+
+  #count { margin: 20px 0 10px; color: var(--muted); font-size: .9rem; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .item { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .thumb { display: block; aspect-ratio: 1; background: var(--bg); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .meta { padding: 8px 10px 4px; font-size: .8rem; }
+  .meta .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  .meta .size { color: var(--muted); }
+  .row { display: flex; gap: 6px; padding: 6px 10px 10px; margin-top: auto; }
+  .row a, .row button { flex: 1; text-align: center; padding: 5px 6px; font-size: .8rem; }
+  #boot { text-align: center; color: var(--muted); margin-top: 20vh; }
+  #boot button { margin-top: 12px; }
+  .empty { color: var(--muted); text-align: center; padding: 40px 0; grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Shown until the server has answered, so the page is never blank -->
+  <div id="boot">
+    <p id="bootText">Loading…</p>
+    <button id="retryBtn" hidden>Try again</button>
+    <noscript><p>This page needs JavaScript to work.</p></noscript>
+  </div>
+
+  <!-- PIN screen -->
+  <div id="login" hidden>
+    <h1>Image Drop</h1>
+    <input id="pin" type="text" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="PIN" aria-label="PIN">
+    <p class="error" id="loginError"></p>
+    <button class="primary" id="loginBtn">Unlock</button>
+  </div>
+
+  <!-- Main screen -->
+  <div id="app" hidden>
+    <header>
+      <h1>Image Drop</h1>
+      <div class="actions">
+        <a class="btn primary" id="zipBtn" href="/download-all">Download all (.zip)</a>
+        <button class="danger" id="clearBtn">Delete all</button>
+      </div>
+    </header>
+
+    <label id="drop">
+      <strong>Tap to choose images, or drop them here</strong>
+      <span>Several at once is fine</span>
+      <input id="file" type="file" accept="image/*" multiple>
+    </label>
+    <p id="status"></p>
+    <div class="bar" id="bar"><div></div></div>
+
+    <p id="count"></p>
+    <div id="grid"></div>
+  </div>
+
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+let lastSnapshot = null;
+let uploading = false;
+let pollTimer = null;
+
+/* ---------- Screens ---------- */
+function showLogin() {
+  $('#boot').hidden = true;
+  $('#app').hidden = true;
+  $('#login').hidden = false;
+  clearInterval(pollTimer);
+  pollTimer = null;
+  $('#pin').focus();
+}
+function showApp() {
+  $('#boot').hidden = true;
+  $('#login').hidden = true;
+  $('#app').hidden = false;
+  refresh();
+  if (!pollTimer) pollTimer = setInterval(() => { if (!document.hidden && !uploading) refresh(); }, 3000);
+}
+
+/* ---------- Login ---------- */
+async function login() {
+  $('#loginError').textContent = '';
+  let res;
+  try {
+    res = await fetch('/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: $('#pin').value.trim() }),
+    });
+  } catch {
+    $('#loginError').textContent = 'Cannot reach the server.';
+    return;
+  }
+  if (res.ok) { $('#pin').value = ''; showApp(); return; }
+  const data = await res.json().catch(() => ({}));
+  $('#loginError').textContent = data.error || 'Login failed';
+}
+$('#loginBtn').addEventListener('click', login);
+$('#pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+
+/* ---------- Gallery ---------- */
+function fmtSize(b) {
+  if (b < 1024) return b + ' B';
+  if (b < 1024 * 1024) return (b / 1024).toFixed(0) + ' KB';
+  return (b / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+async function refresh() {
+  let res;
+  try {
+    res = await fetch('/api/images');
+  } catch {
+    $('#status').textContent = 'Connection lost. Is the server still running?';
+    return;
+  }
+  if (res.status === 401) return showLogin();
+  const items = await res.json();
+  const snapshot = JSON.stringify(items);
+  if (snapshot === lastSnapshot) return; // nothing changed, avoid flicker
+  lastSnapshot = snapshot;
+  render(items);
+}
+
+function render(items) {
+  const total = items.reduce((n, i) => n + i.size, 0);
+  $('#count').textContent = items.length
+    ? `${items.length} image${items.length === 1 ? '' : 's'} · ${fmtSize(total)}`
+    : '';
+  $('#zipBtn').style.display = items.length ? '' : 'none';
+  $('#clearBtn').style.display = items.length ? '' : 'none';
+
+  const grid = $('#grid');
+  grid.replaceChildren();
+
+  if (!items.length) {
+    const p = document.createElement('div');
+    p.className = 'empty';
+    p.textContent = 'No images yet.';
+    grid.append(p);
+    return;
+  }
+
+  for (const it of items) {
+    const card = document.createElement('div');
+    card.className = 'item';
+
+    const thumb = document.createElement('a');
+    thumb.className = 'thumb';
+    thumb.href = `/files/${it.id}`;
+    thumb.target = '_blank';
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.alt = it.name;
+    img.src = `/files/${it.id}`;
+    thumb.append(img);
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = it.name;
+    name.title = it.name;
+    const size = document.createElement('div');
+    size.className = 'size';
+    size.textContent = fmtSize(it.size);
+    meta.append(name, size);
+
+    const row = document.createElement('div');
+    row.className = 'row';
+    const dl = document.createElement('a');
+    dl.className = 'btn';
+    dl.href = `/files/${it.id}?download=1`;
+    dl.textContent = 'Download';
+    const del = document.createElement('button');
+    del.className = 'danger';
+    del.textContent = 'Delete';
+    del.addEventListener('click', async () => {
+      await fetch(`/api/images/${it.id}`, { method: 'DELETE' });
+      refresh();
+    });
+    row.append(dl, del);
+
+    card.append(thumb, meta, row);
+    grid.append(card);
+  }
+}
+
+$('#clearBtn').addEventListener('click', async () => {
+  if (!confirm('Delete all uploaded images from the server?')) return;
+  await fetch('/api/images', { method: 'DELETE' });
+  refresh();
+});
+
+/* ---------- Upload (one request per file, with progress) ---------- */
+function uploadOne(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/upload');
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => {
+      if (xhr.status === 401) { showLogin(); return reject(new Error('PIN required')); }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(JSON.parse(xhr.responseText));
+      reject(new Error(`Server error (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error('Network error'));
+    const fd = new FormData();
+    fd.append('images', file);
+    xhr.send(fd);
+  });
+}
+
+async function uploadFiles(fileList) {
+  const files = [...fileList];
+  if (!files.length || uploading) return;
+  uploading = true;
+
+  const bar = $('#bar');
+  const fill = bar.firstElementChild;
+  bar.style.display = 'block';
+  let saved = 0, skipped = 0, failed = 0;
+
+  for (let i = 0; i < files.length; i++) {
+    const label = `Uploading ${i + 1} of ${files.length}: ${files[i].name}`;
+    $('#status').textContent = label;
+    fill.style.width = '0%';
+    try {
+      const r = await uploadOne(files[i], (p) => {
+        fill.style.width = Math.round(p * 100) + '%';
+      });
+      if (r.saved) saved++; else skipped++;
+    } catch (err) {
+      failed++;
+      if (err.message === 'PIN required') break;
+    }
+  }
+
+  bar.style.display = 'none';
+  const parts = [`${saved} uploaded`];
+  if (skipped) parts.push(`${skipped} skipped (not an image)`);
+  if (failed) parts.push(`${failed} failed`);
+  $('#status').textContent = parts.join(' · ');
+  uploading = false;
+  $('#file').value = '';
+  lastSnapshot = null;
+  refresh();
+}
+
+$('#file').addEventListener('change', (e) => uploadFiles(e.target.files));
+
+const drop = $('#drop');
+['dragenter', 'dragover'].forEach((ev) =>
+  drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) =>
+  drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', (e) => uploadFiles(e.dataTransfer.files));
+
+/* ---------- Start: if the session cookie is valid we go straight to the app ---------- */
+function start() {
+  $('#bootText').textContent = 'Loading…';
+  $('#retryBtn').hidden = true;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  fetch('/api/images', { signal: ctrl.signal })
+    .then((r) => { clearTimeout(timer); return r.status === 401 ? showLogin() : showApp(); })
+    .catch(() => {
+      clearTimeout(timer);
+      $('#bootText').textContent = 'Cannot reach the server. Check that it is still running and that you are on the same Wi-Fi.';
+      $('#retryBtn').hidden = false;
+    });
+}
+$('#retryBtn').addEventListener('click', start);
+start();
+</script>
+</body>
+</html>
